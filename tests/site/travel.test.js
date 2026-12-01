@@ -35,6 +35,25 @@ describe('GET /travel', () => {
         expect(res.text).toContain('&lt;b&gt;bold&lt;/b&gt;');
     });
 
+    test('shows the length, the price, and the seats left', async () => {
+        const trip = { code: 'X', name: 'Reef', image: 'reef1.jpg', description: 'x', length: '4 nights / 5 days', perPerson: '799.00' };
+        const { app } = buildTestApp({ tripsClient: stubClient([{ ...trip, seatsAvailable: 3 }, { ...trip, code: 'Y', seatsAvailable: 0 }]) });
+        const res = await request(app).get('/travel');
+        expect(res.text).toContain('4 nights / 5 days &middot; $799.00 per person &middot; 3 seats left');
+        expect(res.text).toContain('Sold out');
+    });
+
+    test('the site asks the API for one sorted page of up to 100 trips', async () => {
+        const { createApiTripsClient } = require('../../app_server/clients/tripsClient');
+        const calls = [];
+        const client = createApiTripsClient('http://api.test/api', async (url) => {
+            calls.push(url);
+            return { ok: true, json: async () => [] };
+        });
+        await client.list();
+        expect(calls).toEqual(['http://api.test/api/trips?sort=start&limit=100']);
+    });
+
     test('shows a friendly message when the API is unavailable', async () => {
         const { app, logs } = buildTestApp({ tripsClient: { list: async () => { throw new Error('ECONNREFUSED'); } } });
         const res = await request(app).get('/travel');

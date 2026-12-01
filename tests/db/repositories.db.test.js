@@ -116,12 +116,16 @@ describe('query operator injection (MongoDB)', () => {
     });
 
     test('an operator object in a filter is never run as an operator', async () => {
-        // Without the protection, { $ne: 'x' } is an operator and matches every trip.
-        expect(await Trip.find({ resort: { $ne: 'x' } }).setOptions({ sanitizeFilter: false }).lean()).toHaveLength(1);
-        // With it, the object is wrapped in $eq as a literal value, and since a
+        // Run as an operator, { $ne: 'x' } matches every trip; that is what an
+        // injected value would do. Only code can ask for that, with trusted().
+        expect(await Trip.find({ resort: mongoose.trusted({ $ne: 'x' }) }).lean()).toHaveLength(1);
+        // Untrusted, the object is wrapped in $eq as a literal value, and since a
         // resort must be a string, Mongoose refuses the query outright.
         await expect(Trip.find({ resort: { $ne: 'x' } }).lean()).rejects.toThrow(/Cast to string failed/);
         await expect(Trip.find({ code: { $regex: '.*' } }).lean()).rejects.toThrow(/Cast to string failed/);
+        // A single query cannot switch the protection off: the global setting wins.
+        await expect(Trip.find({ resort: { $ne: 'x' } }).setOptions({ sanitizeFilter: false }).lean())
+            .rejects.toThrow(/Cast to string failed/);
     });
 
     test('operators the code means to use must be marked trusted', async () => {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Travlr Getaways API
-  version: 2.0.0
+  version: 3.0.0
   description: |
     REST API for the Travlr Getaways travel application. The customer website
     and the Angular admin application both use it.
@@ -11,6 +11,8 @@ info:
     - Creating, updating, and deleting trips requires a token from an
       account with the `admin` role. Public registration creates `customer`
       accounts only; administrators are created with `npm run create-admin`.
+    - Any signed-in account can book seats and see or cancel its own
+      bookings. Administrators can see and cancel any booking, and read reports.
 
     **Errors** always use the `Error` schema below, with a stable `code`
     that clients can switch on.
@@ -21,27 +23,66 @@ info:
     - `DELETE /trips/{tripCode}` returns 204 with no body.
     - `POST /register` returns 201 and always creates a customer.
     - Trip writes require the admin role; unknown fields are discarded; descriptions are sanitized.
+
+    **Changes in version 3 (database enhancement)**
+    - Trips have whole-number `nights` and `days` (the old free-text `length`
+      is now read-only and generated), a `capacity`, and a read-only
+      `seatsAvailable`. Prices are stored as integer cents and returned as
+      exact decimal strings.
+    - `GET /trips` filters, sorts, and pages. The body is still an array; the
+      total is in `X-Total-Count` and neighboring pages in `Link`.
+    - New: bookings (`/trips/{tripCode}/bookings`, `/bookings/...`) and
+      administrator reports (`/reports/summary`).
+    - Deleting a trip with booked seats, or lowering its capacity below the
+      seats booked, returns 409.
 servers:
   - url: http://localhost:3000/api
     description: Local development
 tags:
   - name: Trips
+  - name: Bookings
+  - name: Reports
   - name: Authentication
 
 paths:
   /trips:
     get:
       tags: [Trips]
-      summary: List all trips
+      summary: List trips (filtered, sorted, one page at a time)
+      description: |
+        Each sort is served by an index and breaks ties on _id, so pages never
+        overlap. Query values that are not plain strings (for example
+        `resort[$ne]=x`, which a query-string parser turns into an object)
+        are rejected with 400.
       operationId: listTrips
+      parameters:
+        - { name: resort, in: query, schema: { type: string, maxLength: 100 }, description: Exact resort name }
+        - { name: minPrice, in: query, schema: { type: string, example: '500' }, description: Lowest price per person }
+        - { name: maxPrice, in: query, schema: { type: string, example: '1500.00' }, description: Highest price per person }
+        - { name: from, in: query, schema: { type: string, format: date }, description: Earliest start date }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Latest start date }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [start, -start, price, -price, name, -name], default: start }
+          description: Field to sort by; a leading minus sorts descending
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         '200':
-          description: Every trip, oldest first
+          description: One page of trips
+          headers:
+            X-Total-Count:
+              description: Number of trips matching the filters (all pages)
+              schema: { type: integer }
+            Link:
+              description: 'RFC 8288 links to the first, prev, next, and last pages, e.g. </api/trips?page=2&limit=20>; rel="next"'
+              schema: { type: string }
           content:
             application/json:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Trip' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
       tags: [Trips]
@@ -86,7 +127,10 @@ paths:
     put:
       tags: [Trips]
       summary: Replace a trip (admin only)
-      description: All fields are required. The trip code comes from the URL and cannot be changed.
+      description: |
+        All fields except capacity are required (capacity keeps its current
+        value if omitted). The trip code comes from the URL and cannot be
+        changed. Capacity cannot be set below the seats already booked (409).
       operationId: updateTrip
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -104,9 +148,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
     delete:
       tags: [Trips]
       summary: Delete a trip (admin only)
+      description: A trip with booked seats cannot be deleted (409); cancel its bookings first.
       operationId: deleteTrip
       security: [{ bearerAuth: [] }]
       responses:
@@ -114,6 +160,116 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /trips/{tripCode}/bookings:
+    parameters:
+      - $ref: '#/components/parameters/TripCode'
+    post:
+      tags: [Bookings]
+      summary: Book seats on a trip
+      description: |
+        The seat count and the booking are saved in one database transaction.
+        The booking belongs to the signed-in account and records the price at
+        the time of booking.
+      operationId: createBooking
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seats: { type: integer, minimum: 1, maximum: 10, default: 1 }
+      responses:
+        '201':
+          description: Booked
+          headers:
+            Location:
+              schema: { type: string, example: /api/bookings/TRV-7KQ2M9XD }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not enough seats left, or the trip has already started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /bookings/mine:
+    get:
+      tags: [Bookings]
+      summary: The signed-in account's bookings, newest first
+      operationId: listMyBookings
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Bookings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /bookings/{reference}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: { type: string, pattern: '^TRV-[A-Z2-9]{8}$', example: TRV-7KQ2M9XD }
+    get:
+      tags: [Bookings]
+      summary: One booking (its owner or an administrator)
+      description: Another customer's booking is reported as not found.
+      operationId: getBooking
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The booking
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Bookings]
+      summary: Cancel a booking and release its seats (its owner or an administrator)
+      operationId: cancelBooking
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The cancelled booking
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /reports/summary:
+    get:
+      tags: [Reports]
+      summary: Revenue, occupancy, and bookings by month (admin only)
+      description: Computed by MongoDB aggregation pipelines. from and to limit the booking dates.
+      operationId: getReportSummary
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportSummary' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /login:
     post:
@@ -181,13 +337,19 @@ components:
   schemas:
     TripFields:
       type: object
-      required: [name, length, start, resort, perPerson, image, description]
+      required: [name, nights, days, start, resort, perPerson, image, description]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, example: Gale Reef }
-        length: { type: string, minLength: 1, maxLength: 50, example: 4 nights / 5 days }
-        start: { type: string, format: date-time, example: '2026-02-14T08:00:00Z' }
+        nights: { type: integer, minimum: 1, maximum: 60, example: 4 }
+        days: { type: integer, minimum: 1, maximum: 61, example: 5, description: Equal to nights or nights + 1 }
+        start: { type: string, format: date-time, example: '2027-02-14T08:00:00Z' }
         resort: { type: string, minLength: 1, maxLength: 100, example: 'Emerald Bay, 3 stars' }
-        perPerson: { type: string, pattern: '^\d{1,6}(\.\d{1,2})?$', example: '799.00' }
+        perPerson:
+          description: Price per person; a string or a number with at most two decimal places. Stored as integer cents.
+          oneOf:
+            - { type: string, pattern: '^\d{1,6}(\.\d{1,2})?$', example: '799.00' }
+            - { type: number, minimum: 0, maximum: 999999.99 }
+        capacity: { type: integer, minimum: 1, maximum: 500, default: 20, description: Seats for sale }
         image: { type: string, pattern: '^[\w-]{1,80}\.(jpe?g|png|gif|webp)$', example: reef1.jpg }
         description:
           type: string
@@ -213,12 +375,75 @@ components:
               type: string
               description: Optional. If present it must equal the code in the URL.
     Trip:
-      allOf:
-        - type: object
+      type: object
+      properties:
+        _id: { type: string, example: 65f0c0ffee0000000000abcd }
+        code: { type: string, example: GALR210214 }
+        name: { type: string, example: Gale Reef }
+        nights: { type: integer, example: 4 }
+        days: { type: integer, example: 5 }
+        length: { type: string, readOnly: true, example: 4 nights / 5 days }
+        start: { type: string, format: date-time }
+        resort: { type: string }
+        perPerson: { type: string, description: Exact decimal string, example: '799.00' }
+        capacity: { type: integer, example: 24 }
+        seatsAvailable: { type: integer, readOnly: true, example: 18 }
+        image: { type: string, example: reef1.jpg }
+        description: { type: string }
+    Booking:
+      type: object
+      properties:
+        reference: { type: string, example: TRV-7KQ2M9XD }
+        tripCode: { type: string, example: GALR210214 }
+        seats: { type: integer, example: 2 }
+        unitPrice: { type: string, example: '799.00', description: Price per seat when booked }
+        total: { type: string, example: '1598.00' }
+        status: { type: string, enum: [confirmed, cancelled] }
+        createdAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time }
+    ReportSummary:
+      type: object
+      properties:
+        range:
+          type: object
           properties:
-            _id: { type: string, example: 65f0c0ffee0000000000abcd }
-            code: { type: string, example: GALR210214 }
-        - $ref: '#/components/schemas/TripFields'
+            from: { type: string, format: date-time, nullable: true }
+            to: { type: string, format: date-time, nullable: true }
+        totals: { $ref: '#/components/schemas/ReportTotals' }
+        revenueByTrip:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/ReportTotals'
+              - type: object
+                properties:
+                  tripCode: { type: string }
+                  name: { type: string, nullable: true }
+        occupancy:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              name: { type: string }
+              start: { type: string, format: date-time }
+              capacity: { type: integer }
+              seatsBooked: { type: integer }
+              occupancyPercent: { type: number, example: 12.5 }
+        bookingsByMonth:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/ReportTotals'
+              - type: object
+                properties:
+                  month: { type: string, example: 2026-11 }
+    ReportTotals:
+      type: object
+      properties:
+        bookings: { type: integer }
+        seats: { type: integer }
+        revenue: { type: string, example: '8394.00' }
     LoginInput:
       type: object
       required: [email, password]
@@ -272,12 +497,12 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
-      description: No trip with that code
+      description: No trip or booking with that identifier
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Conflict:
-      description: A trip or account with that identifier already exists
+      description: The request conflicts with the current state (duplicate code or email, booked seats, already cancelled)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

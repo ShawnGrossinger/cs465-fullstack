@@ -62,7 +62,8 @@ const CASES = [
     { label: 'Price $1,000-$1,500 by start date, page 1', criteria: { minPriceCents: 100000, maxPriceCents: 150000 }, sort: 'start' },
     { label: 'All trips by name, page 1', criteria: {}, sort: 'name' },
     { label: 'One trip by code', code: 'BEN0054321' },
-    { label: 'Upcoming trips by start date, page 2,500', criteria: { from: new Date('2026-12-01') }, sort: 'start', page: 2500 },
+    // Offset paging still walks every index key before the page it returns.
+    { label: 'Upcoming trips by start date, page 1,500', criteria: { from: new Date('2026-12-01') }, sort: 'start', page: 1500 },
 ];
 const PAGE_SIZE = 20;
 

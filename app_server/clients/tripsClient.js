@@ -7,7 +7,8 @@
 function createApiTripsClient(apiBaseUrl, fetchImpl = fetch) {
     return {
         async list() {
-            const response = await fetchImpl(`${apiBaseUrl}/trips`, { headers: { Accept: 'application/json' } });
+            // The API pages its results; the travel page shows up to 100, soonest first.
+            const response = await fetchImpl(`${apiBaseUrl}/trips?sort=start&limit=100`, { headers: { Accept: 'application/json' } });
             if (!response.ok) throw new Error(`Trips API responded with ${response.status}`);
             const body = await response.json();
             if (!Array.isArray(body)) throw new Error('Trips API returned an unexpected payload');
