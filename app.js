@@ -20,7 +20,11 @@ const { createPasswordService } = require('./app_api/services/passwordService');
 const { createTokenService } = require('./app_api/services/tokenService');
 const { createAuthService } = require('./app_api/services/authService');
 const { createTripService } = require('./app_api/services/tripService');
+const { createBookingService } = require('./app_api/services/bookingService');
+const { createReportService } = require('./app_api/services/reportService');
 const { createTripsController } = require('./app_api/controllers/trips');
+const { createBookingsController } = require('./app_api/controllers/bookings');
+const { createReportsController } = require('./app_api/controllers/reports');
 const { createAuthController } = require('./app_api/controllers/authentication');
 const { createAuthenticate, createRequireRole } = require('./app_api/middleware/auth');
 const { createAuthRateLimiters } = require('./app_api/middleware/rateLimiters');
@@ -42,11 +46,12 @@ hbs.registerHelper('safeDescription', (html) => new hbs.SafeString(sanitizeDescr
 /**
  * @param {object} deps
  * @param {object} deps.config        result of loadConfig()
- * @param {object} deps.repositories  { trips, users } data-access objects
+ * @param {object} deps.repositories  { trips, users, bookings, reports } data-access objects
+ * @param {function} [deps.clock]     returns the current time (tests fix it)
  * @param {object} [deps.log]         structured logger (createLogger())
  * @param {object} [deps.tripsClient] how the customer site fetches trips
  */
-function createApp({ config, repositories, log = createLogger(), tripsClient } = {}) {
+function createApp({ config, repositories, log = createLogger(), tripsClient, clock = () => new Date() } = {}) {
     if (!config || !repositories) throw new Error('createApp requires config and repositories');
 
     // ----- Services -----
@@ -59,6 +64,12 @@ function createApp({ config, repositories, log = createLogger(), tripsClient } =
         securityLog: log,
     });
     const tripService = createTripService({ tripRepository: repositories.trips });
+    const bookingService = createBookingService({
+        bookingRepository: repositories.bookings,
+        userRepository: repositories.users,
+        clock,
+    });
+    const reportService = createReportService({ reportRepository: repositories.reports, clock });
 
     const app = express();
 
@@ -85,10 +96,14 @@ function createApp({ config, repositories, log = createLogger(), tripsClient } =
         origin: config.corsOrigins,
         methods: ['GET', 'POST', 'PUT', 'DELETE'],
         allowedHeaders: ['Content-Type', 'Authorization'],
+        // Let browser clients read the paging headers on GET /api/trips.
+        exposedHeaders: ['X-Total-Count', 'Link', 'Location'],
         maxAge: 600,
     }));
     app.use('/api', createApiRouter({
         tripsController: createTripsController(tripService),
+        bookingsController: createBookingsController(bookingService),
+        reportsController: createReportsController(reportService),
         authController: createAuthController(authService),
         authenticate: createAuthenticate(tokenService),
         requireRole: createRequireRole({ userRepository: repositories.users, securityLog: log }),

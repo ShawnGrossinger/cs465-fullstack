@@ -1,6 +1,6 @@
 # Continuous integration: every push and pull request runs the API tests
-# (with and without a database), the Angular tests and build, and a
-# dependency vulnerability audit for both applications.
+# (with and without a database), the database security tests, the query-plan
+# measurements, the Angular tests and build, and a dependency audit.
 name: CI
 
 on:
@@ -12,24 +12,24 @@ permissions:
 
 jobs:
   api:
-    name: API tests and audit
+    name: API and database tests, audit
     runs-on: ubuntu-latest
-    services:
-      mongo:
-        image: mongo:7
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      MONGO_TEST_URI: mongodb://127.0.0.1:27017/travlr_test
+      # Bookings use multi-document transactions, which MongoDB allows only on
+      # a replica set; a single-node replica set is enough.
+      MONGO_TEST_URI: mongodb://127.0.0.1:27017/travlr_test?replicaSet=rs0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: Start MongoDB 7 as a single-node replica set
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' && break; sleep 1; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true && break; sleep 1; done
       - run: npm ci
       - name: Unit and API tests (no database)
         run: npm run test:coverage
@@ -39,6 +39,44 @@ jobs:
         # Fails on high or critical advisories. The one known moderate advisory
         # (hbs, no patch available) is assessed in the README.
         run: npm audit --omit=dev --audit-level=high
+
+  db-security:
+    name: Least-privilege database account
+    runs-on: ubuntu-latest
+    env:
+      # Throwaway credentials for a database that exists only inside this job.
+      MONGO_ADMIN_URI: mongodb://root:ci-only-root-password@127.0.0.1:27017/?authSource=admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Start MongoDB 7 with authentication enabled
+        run: |
+          docker run -d --name mongo -p 27017:27017 \
+            -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=ci-only-root-password mongo:7
+          for i in $(seq 1 60); do docker exec mongo mongosh --quiet -u root -p ci-only-root-password --eval 'db.runCommand({ ping: 1 }).ok' && break; sleep 1; done
+      - run: npm ci
+      - name: Application account can do its job and nothing more
+        run: npx jest --config jest.db.config.js --runInBand tests/db/leastPrivilege.db.test.js
+
+  query-plans:
+    name: Query plans on 100,000 trips
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Start MongoDB 7
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:7
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' && break; sleep 1; done
+      - run: npm ci
+      - name: Explain every trip listing before and after the indexes
+        run: node scripts/explain-queries.js --out query-plans.md && cat query-plans.md >> "$GITHUB_STEP_SUMMARY"
 
   admin:
     name: Angular admin tests, build, and audit

@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const mongoose = require('../db/mongooseSettings');
 
 // Roles a user account can hold. Public registration only ever creates
 // customers; administrators are created with scripts/create-admin.js.
@@ -35,6 +35,12 @@ const userSchema = new mongoose.Schema({
         type: Number,
         min: 1000,
     },
+}, {
+    // The unique email index is created by the migration script (db/indexes.js).
+    autoIndex: false,
+    // The collection is created by the migration (with its validator). The
+    // application's database account is not allowed to create collections.
+    autoCreate: false,
 });
 
 const User = mongoose.models.users || mongoose.model('users', userSchema);

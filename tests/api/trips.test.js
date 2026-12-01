@@ -52,9 +52,9 @@ describe('trip endpoints', () => {
         test('an admin can create a trip: 201, Location header, saved trip', async () => {
             const res = await request(ctx.app).post('/api/trips').set(auth()).send(validTrip());
             expect(res.status).toBe(201);
-            expect(res.headers.location).toBe('/api/trips/TEST260101');
-            expect(res.body).toMatchObject({ code: 'TEST260101', name: 'Test Reef' });
-            expect(await ctx.repositories.trips.findByCode('TEST260101')).not.toBeNull();
+            expect(res.headers.location).toBe('/api/trips/TEST270101');
+            expect(res.body).toMatchObject({ code: 'TEST270101', name: 'Test Reef' });
+            expect(await ctx.repositories.trips.findByCode('TEST270101')).not.toBeNull();
         });
 
         test('a duplicate trip code returns 409', async () => {
@@ -69,7 +69,7 @@ describe('trip endpoints', () => {
             });
             expect(res.status).toBe(400);
             const fields = res.body.details.map((d) => d.field).sort();
-            expect(fields).toEqual(['code', 'description', 'image', 'length', 'name', 'perPerson', 'resort', 'start']);
+            expect(fields).toEqual(['code', 'days', 'description', 'image', 'name', 'nights', 'perPerson', 'resort', 'start']);
         });
 
         test('fields that are not part of a trip are discarded (no mass assignment)', async () => {
@@ -87,7 +87,7 @@ describe('trip endpoints', () => {
             }));
             expect(res.status).toBe(201);
             expect(res.body.description).toBe('<p>Great <b>reef</b></p>link');
-            const stored = await ctx.repositories.trips.findByCode('TEST260101');
+            const stored = await ctx.repositories.trips.findByCode('TEST270101');
             expect(stored.description).not.toMatch(/script|onerror|onclick|javascript:/i);
         });
 
@@ -99,9 +99,9 @@ describe('trip endpoints', () => {
         });
 
         test('trip codes are normalized to upper case', async () => {
-            const res = await request(ctx.app).post('/api/trips').set(auth()).send(validTrip({ code: 'test260101' }));
+            const res = await request(ctx.app).post('/api/trips').set(auth()).send(validTrip({ code: 'test270101' }));
             expect(res.status).toBe(201);
-            expect(res.body.code).toBe('TEST260101');
+            expect(res.body.code).toBe('TEST270101');
         });
     });
 

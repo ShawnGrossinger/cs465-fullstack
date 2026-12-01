@@ -58,7 +58,7 @@ describe('HTTP hardening', () => {
 
     test('unexpected errors return a generic 500 without internal details', async () => {
         const broken = createMemoryTripRepository();
-        broken.findAll = async () => { throw new Error('connection string mongodb://secret@db failed'); };
+        broken.list = async () => { throw new Error('connection string mongodb://secret@db failed'); };
         const app = buildTestApp({ repositories: { trips: broken } });
 
         const res = await request(app.app).get('/api/trips');

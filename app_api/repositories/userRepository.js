@@ -2,7 +2,7 @@
 /**
  * Data-access layer for user accounts.
  */
-const mongoose = require('mongoose');
+const mongoose = require('../db/mongooseSettings');
 const { translateError } = require('./translateError');
 
 // Case-insensitive comparison, so accounts registered before emails were

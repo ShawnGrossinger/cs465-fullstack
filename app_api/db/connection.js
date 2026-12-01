@@ -6,7 +6,7 @@
  * being required: the server decides when to connect, and the tests can load
  * the application without a database at all.
  */
-const mongoose = require('mongoose');
+const mongoose = require('./mongooseSettings');
 
 // Hide credentials if the connection string contains any.
 function redact(uri) {

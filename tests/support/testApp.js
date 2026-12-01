@@ -6,7 +6,7 @@ const { loadConfig } = require('../../app_api/config');
 const { createApp } = require('../../app');
 const { createPasswordService } = require('../../app_api/services/passwordService');
 const { createTokenService } = require('../../app_api/services/tokenService');
-const { createMemoryTripRepository, createMemoryUserRepository } = require('./memoryRepositories');
+const { createMemoryRepositories } = require('./memoryRepositories');
 const seedTrips = require('../../data/trips.json');
 
 const TEST_ENV = Object.freeze({
@@ -20,19 +20,21 @@ const TEST_ENV = Object.freeze({
 
 const STRONG_PASSWORD = 'correct-horse-battery-staple';
 
-function buildTestApp({ env = {}, trips = seedTrips, repositories = {}, tripsClient } = {}) {
+// The sample trips start in 2027; tests run at a fixed time before that, so
+// booking tests do not start failing when the calendar catches up.
+const TEST_NOW = new Date('2026-12-01T12:00:00Z');
+
+function buildTestApp({ env = {}, trips = seedTrips, repositories = {}, tripsClient, clock = () => TEST_NOW } = {}) {
     const config = loadConfig({ ...TEST_ENV, ...env });
-    const repos = {
-        trips: repositories.trips || createMemoryTripRepository(trips),
-        users: repositories.users || createMemoryUserRepository(),
-    };
+    const memory = createMemoryRepositories({ trips });
+    const repos = { ...memory, ...repositories };
     const logs = [];
     const log = {
         info: (event, data) => logs.push({ level: 'info', event, ...data }),
         warn: (event, data) => logs.push({ level: 'warn', event, ...data }),
         error: (event, data) => logs.push({ level: 'error', event, ...data }),
     };
-    const app = createApp({ config, repositories: repos, log, tripsClient });
+    const app = createApp({ config, repositories: repos, log, tripsClient, clock });
 
     const passwords = createPasswordService(config.passwords);
     const tokens = createTokenService(config.jwt);
@@ -49,16 +51,18 @@ function buildTestApp({ env = {}, trips = seedTrips, repositories = {}, tripsCli
 /** A complete, valid trip body for POST/PUT requests. */
 function validTrip(overrides = {}) {
     return {
-        code: 'TEST260101',
+        code: 'TEST270101',
         name: 'Test Reef',
-        length: '3 nights / 4 days',
-        start: '2026-01-01',
+        nights: 3,
+        days: 4,
+        start: '2027-01-01',
         resort: 'Test Bay, 4 stars',
         perPerson: '1299.00',
+        capacity: 20,
         image: 'reef1.jpg',
         description: '<p>A <strong>test</strong> trip.</p>',
         ...overrides,
     };
 }
 
-module.exports = { buildTestApp, validTrip, TEST_ENV, STRONG_PASSWORD };
+module.exports = { buildTestApp, validTrip, TEST_ENV, TEST_NOW, STRONG_PASSWORD };

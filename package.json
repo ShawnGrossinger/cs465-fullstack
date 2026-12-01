@@ -11,8 +11,11 @@
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:db": "jest --config jest.db.config.js --runInBand",
+    "migrate": "node ./scripts/migrate.js",
     "seed": "node ./app_api/models/seed.js",
-    "create-admin": "node ./scripts/create-admin.js"
+    "create-admin": "node ./scripts/create-admin.js",
+    "create-db-users": "node ./scripts/create-db-users.js",
+    "explain": "node ./scripts/explain-queries.js"
   },
   "dependencies": {
     "cors": "^2.8.6",

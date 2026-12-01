@@ -7,9 +7,10 @@ const OPTIONS = { abortEarly: false, stripUnknown: true, convert: true };
  * Validate request parts against Joi schemas.
  *
  *   validate({ params: schemas.tripCodeParams, body: schemas.updateTrip })
+ *   validate({ query: schemas.listTrips })
  *
- * On success the cleaned values are placed on req.validated.params and
- * req.validated.body, and controllers read only from there. On failure the
+ * On success the cleaned values are placed on req.validated.params,
+ * req.validated.query, and req.validated.body, and controllers read only from there. On failure the
  * request stops with a 400 that lists every problem field.
  */
 function validate(schemas) {
@@ -17,7 +18,7 @@ function validate(schemas) {
         const validated = {};
         const details = [];
 
-        for (const part of ['params', 'body']) {
+        for (const part of ['params', 'query', 'body']) {
             if (!schemas[part]) continue;
             const { value, error } = schemas[part].validate(req[part] ?? {}, OPTIONS);
             if (error) {
