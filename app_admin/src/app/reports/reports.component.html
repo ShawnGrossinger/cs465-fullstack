@@ -1,0 +1,73 @@
+<h2>Reports</h2>
+<div role="alert" *ngIf="errorMessage" class="alert alert-danger">{{ errorMessage }}</div>
+
+<form class="d-flex flex-wrap align-items-end gap-2 mb-4" (submit)="applyRange(fromInput.value, toInput.value); $event.preventDefault()">
+  <label class="mb-0">Bookings from
+    <input #fromInput type="date" class="form-control form-control-sm" [value]="from">
+  </label>
+  <label class="mb-0">to
+    <input #toInput type="date" class="form-control form-control-sm" [value]="to">
+  </label>
+  <button type="submit" class="btn btn-sm btn-info">Apply</button>
+  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="clearRange()" *ngIf="from || to">All time</button>
+  <span class="text-muted small" *ngIf="loading">Loading...</span>
+</form>
+
+<ng-container *ngIf="summary">
+  <div class="row g-3 mb-4">
+    <div class="col-sm-4">
+      <div class="stat"><div class="stat-label">Confirmed bookings</div><div class="stat-value">{{ summary.totals.bookings | number }}</div></div>
+    </div>
+    <div class="col-sm-4">
+      <div class="stat"><div class="stat-label">Seats sold</div><div class="stat-value">{{ summary.totals.seats | number }}</div></div>
+    </div>
+    <div class="col-sm-4">
+      <div class="stat"><div class="stat-label">Revenue</div><div class="stat-value">{{ summary.totals.revenue | currency:'USD':'symbol' }}</div></div>
+    </div>
+  </div>
+
+  <h3 class="h5">Revenue by trip</h3>
+  <table class="table table-sm report-table">
+    <thead><tr><th scope="col">Trip</th><th scope="col" class="text-end">Bookings</th><th scope="col" class="text-end">Seats</th><th scope="col" class="text-end">Revenue</th><th scope="col" class="bar-col"><span class="visually-hidden">Revenue bar</span></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let row of summary.revenueByTrip">
+        <td>{{ row.name || row.tripCode }} <span class="text-muted small">{{ row.tripCode }}</span></td>
+        <td class="text-end">{{ row.bookings }}</td>
+        <td class="text-end">{{ row.seats }}</td>
+        <td class="text-end">{{ row.revenue | currency:'USD':'symbol' }}</td>
+        <td class="bar-col" aria-hidden="true"><div class="bar" [style.width]="barWidth(row.revenue, maxRevenues)"></div></td>
+      </tr>
+      <tr *ngIf="summary.revenueByTrip.length === 0"><td colspan="5" class="text-muted">No confirmed bookings in this range.</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="h5 mt-4">Occupancy of upcoming trips</h3>
+  <table class="table table-sm report-table">
+    <thead><tr><th scope="col">Trip</th><th scope="col">Starts</th><th scope="col" class="text-end">Seats booked</th><th scope="col" class="text-end">Full</th><th scope="col" class="bar-col"><span class="visually-hidden">Occupancy bar</span></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let trip of summary.occupancy">
+        <td>{{ trip.name }} <span class="text-muted small">{{ trip.code }}</span></td>
+        <td>{{ trip.start | date:'mediumDate':'UTC' }}</td>
+        <td class="text-end">{{ trip.seatsBooked }} of {{ trip.capacity }}</td>
+        <td class="text-end">{{ trip.occupancyPercent }}%</td>
+        <td class="bar-col" aria-hidden="true"><div class="bar" [style.width.%]="trip.occupancyPercent"></div></td>
+      </tr>
+      <tr *ngIf="summary.occupancy.length === 0"><td colspan="5" class="text-muted">No upcoming trips.</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="h5 mt-4">Bookings by month</h3>
+  <table class="table table-sm report-table">
+    <thead><tr><th scope="col">Month</th><th scope="col" class="text-end">Bookings</th><th scope="col" class="text-end">Seats</th><th scope="col" class="text-end">Revenue</th><th scope="col" class="bar-col"><span class="visually-hidden">Revenue bar</span></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let month of summary.bookingsByMonth">
+        <td>{{ month.month + '-01' | date:'MMMM y':'UTC' }}</td>
+        <td class="text-end">{{ month.bookings }}</td>
+        <td class="text-end">{{ month.seats }}</td>
+        <td class="text-end">{{ month.revenue | currency:'USD':'symbol' }}</td>
+        <td class="bar-col" aria-hidden="true"><div class="bar" [style.width]="barWidth(month.revenue, maxMonthlyRevenues)"></div></td>
+      </tr>
+      <tr *ngIf="summary.bookingsByMonth.length === 0"><td colspan="5" class="text-muted">No confirmed bookings in this range.</td></tr>
+    </tbody>
+  </table>
+</ng-container>

@@ -30,7 +30,8 @@ describe('EditTripComponent', () => {
     const { component, http } = render();
     http.expectOne(tripUrl).flush(sampleTrip);
     expect(component.editForm.value.name).toBe('Gale Reef');
-    expect(component.editForm.value.start).toBe('2021-02-14'); // formatted for the date picker
+    expect(component.editForm.value.start).toBe('2027-02-14'); // formatted for the date picker
+    expect(component.editForm.value).toEqual(jasmine.objectContaining({ nights: 4, days: 5, capacity: 24 }));
   });
 
   it('explains when the trip does not exist', () => {
@@ -61,8 +62,8 @@ describe('EditTripComponent', () => {
     component.onSubmit();
     http.expectOne(tripUrl).flush(
       { status: 400, code: 'VALIDATION_ERROR', message: 'Request validation failed',
-        details: [{ field: 'perPerson', message: 'perPerson must be a price such as 799 or 799.00' }] },
+        details: [{ field: 'capacity', message: 'Trip GALR210214 already has 6 seat(s) booked; capacity cannot be lower than that' }] },
       { status: 400, statusText: 'Bad Request' });
-    expect(component.errorMessage).toBe('perPerson must be a price such as 799 or 799.00.');
+    expect(component.errorMessage).toBe('Trip GALR210214 already has 6 seat(s) booked; capacity cannot be lower than that.');
   });
 });

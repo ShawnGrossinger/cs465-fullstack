@@ -6,8 +6,11 @@
     <h6 class="card-subtitle mb-2 text-muted">
       {{ trip.resort }}
     </h6>
-    <p class="card-subtitle mt-3 mb-3 text-muted">
+    <p class="card-subtitle mt-3 mb-1 text-muted">
       {{trip.length}} only {{trip.perPerson|currency:'USD':'symbol'}} per person
+    </p>
+    <p class="card-subtitle mb-3 small" [class.text-danger]="trip.seatsAvailable === 0">
+      {{ trip.seatsAvailable === 0 ? 'Sold out' : trip.seatsAvailable + ' of ' + trip.capacity + ' seats available' }}
     </p>
     <!-- Angular sanitizes [innerHTML]; the API also sanitizes descriptions before saving them. -->
     <p class="card-text" [innerHTML]="trip.description">

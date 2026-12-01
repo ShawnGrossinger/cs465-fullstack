@@ -115,10 +115,13 @@ describe('query operator injection (MongoDB)', () => {
         await repos.trips.create(tripData());
     });
 
-    test('sanitizeFilter turns an operator object into a literal comparison', async () => {
-        // If { $ne: 'x' } were run as an operator it would match every trip.
-        expect(await Trip.find({ resort: { $ne: 'x' } }).lean()).toEqual([]);
-        expect(await Trip.find({ code: { $regex: '.*' } }).lean()).toEqual([]);
+    test('an operator object in a filter is never run as an operator', async () => {
+        // Without the protection, { $ne: 'x' } is an operator and matches every trip.
+        expect(await Trip.find({ resort: { $ne: 'x' } }).setOptions({ sanitizeFilter: false }).lean()).toHaveLength(1);
+        // With it, the object is wrapped in $eq as a literal value, and since a
+        // resort must be a string, Mongoose refuses the query outright.
+        await expect(Trip.find({ resort: { $ne: 'x' } }).lean()).rejects.toThrow(/Cast to string failed/);
+        await expect(Trip.find({ code: { $regex: '.*' } }).lean()).rejects.toThrow(/Cast to string failed/);
     });
 
     test('operators the code means to use must be marked trusted', async () => {

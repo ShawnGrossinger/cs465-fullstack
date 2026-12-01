@@ -1,0 +1,26 @@
+.stat {
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+.stat-label {
+  color: #6c757d;
+  font-size: 0.875rem;
+}
+.stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.report-table td {
+  vertical-align: middle;
+}
+.bar-col {
+  width: 30%;
+}
+/* Thin horizontal bars; the numbers beside them carry the values. */
+.bar {
+  height: 8px;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: #2a78d6;
+}

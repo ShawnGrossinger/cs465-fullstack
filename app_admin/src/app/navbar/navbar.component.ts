@@ -23,6 +23,11 @@ export class NavbarComponent implements OnInit {
     return this.authenticationService.isLoggedIn();
   }
 
+  // Only administrators see the Reports link (the route is guarded too).
+  public isAdmin(): boolean {
+    return this.authenticationService.isAdmin();
+  }
+
   public onLogout(): void {
     this.authenticationService.logout();
     this.router.navigate(['']); // Back to the trip list, now read-only

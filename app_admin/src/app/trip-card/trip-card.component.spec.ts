@@ -25,6 +25,19 @@ describe('TripCardComponent', () => {
     const text = (render().nativeElement as HTMLElement).textContent;
     expect(text).toContain('Gale Reef');
     expect(text).toContain('$799.00');
+    expect(text).toContain('4 nights / 5 days');
+    expect(text).toContain('18 of 24 seats available');
+  });
+
+  it('marks a sold-out trip', () => {
+    TestBed.configureTestingModule({
+      imports: [TripCardComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), storageProvider()]
+    });
+    const fixture = TestBed.createComponent(TripCardComponent);
+    fixture.componentInstance.trip = { ...sampleTrip, seatsAvailable: 0 };
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Sold out');
   });
 
   it('hides the Edit button from visitors and customers', () => {

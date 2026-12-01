@@ -26,14 +26,21 @@
         </div>
       </div>
     </div>
-    <div class="form-group">
-      <label>Length:</label>
-      <input type="text" formControlName="length"
-        placeholder="Length" class="form-control"
-        [ngClass]="{ 'is-invalid': submitted && f['length'].errors }">
-      <div *ngIf="submitted && f['length'].errors">
-        <div *ngIf="f['length'].errors?.['required']">
-          Length is required
+    <div class="row">
+      <div class="form-group col-6">
+        <label for="nights">Nights:</label>
+        <input id="nights" type="number" min="1" max="60" step="1" formControlName="nights" class="form-control"
+          [ngClass]="{ 'is-invalid': submitted && f['nights'].errors }">
+        <div *ngIf="submitted && f['nights'].errors">
+          Nights must be a whole number from 1 to 60
+        </div>
+      </div>
+      <div class="form-group col-6">
+        <label for="days">Days:</label>
+        <input id="days" type="number" min="1" max="61" step="1" formControlName="days" class="form-control"
+          [ngClass]="{ 'is-invalid': submitted && (f['days'].errors || addForm.errors?.['daysMismatch']) }">
+        <div *ngIf="submitted && addForm.errors?.['daysMismatch']">
+          Days must equal the number of nights or one more
         </div>
       </div>
     </div>
@@ -59,14 +66,22 @@
         </div>
       </div>
     </div>
-    <div class="form-group">
-      <label>Per Person:</label>
-      <input type="text" formControlName="perPerson"
-        placeholder="Per Person" class="form-control"
-        [ngClass]="{ 'is-invalid': submitted && f['perPerson'].errors }">
-      <div *ngIf="submitted && f['perPerson'].errors">
-        <div *ngIf="f['perPerson'].errors?.['required']">
-          Per Person is required
+    <div class="row">
+      <div class="form-group col-6">
+        <label for="perPerson">Price per person (USD):</label>
+        <input id="perPerson" type="text" inputmode="decimal" formControlName="perPerson"
+          placeholder="799.00" class="form-control"
+          [ngClass]="{ 'is-invalid': submitted && f['perPerson'].errors }">
+        <div *ngIf="submitted && f['perPerson'].errors">
+          Enter a price such as 799 or 799.00
+        </div>
+      </div>
+      <div class="form-group col-6">
+        <label for="capacity">Seats:</label>
+        <input id="capacity" type="number" min="1" max="500" step="1" formControlName="capacity" class="form-control"
+          [ngClass]="{ 'is-invalid': submitted && f['capacity'].errors }">
+        <div *ngIf="submitted && f['capacity'].errors">
+          Seats must be a whole number from 1 to 500
         </div>
       </div>
     </div>

@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 
 import { AddTripComponent } from './add-trip.component';
 import { environment } from '../../environments/environment';
-import { adminToken, sampleTrip, storageProvider } from '../testing/test-helpers';
+import { adminToken, sampleTripForm, storageProvider } from '../testing/test-helpers';
 
 describe('AddTripComponent', () => {
   function render() {
@@ -25,10 +25,30 @@ describe('AddTripComponent', () => {
     expect(component.addForm.valid).toBeFalse();
   });
 
+  it('sends typed values: whole numbers for nights, days, and seats', () => {
+    const { component, http } = render();
+    component.addForm.setValue(sampleTripForm);
+    component.onSubmit();
+    const req = http.expectOne(`${environment.apiBaseUrl}/trips`);
+    expect(req.request.body).toEqual(jasmine.objectContaining({ nights: 4, days: 5, capacity: 24, perPerson: '799.00' }));
+    req.flush({});
+  });
+
+  it('will not send a trip whose days do not match its nights, or a malformed price', () => {
+    const { component, http } = render();
+    component.addForm.setValue({ ...sampleTripForm, nights: 4, days: 7 });
+    component.onSubmit();
+    expect(component.addForm.errors?.['daysMismatch']).toBeTrue();
+
+    component.addForm.setValue({ ...sampleTripForm, perPerson: '799.999' });
+    component.onSubmit();
+    expect(component.f['perPerson'].errors?.['pattern']).toBeTruthy();
+    http.expectNone(`${environment.apiBaseUrl}/trips`);
+  });
+
   it('shows the reason when the API refuses the trip', () => {
     const { fixture, component, http } = render();
-    const { _id, ...fields } = sampleTrip;
-    component.addForm.setValue({ ...fields, start: '2026-01-01' });
+    component.addForm.setValue(sampleTripForm);
     component.onSubmit();
     http.expectOne(`${environment.apiBaseUrl}/trips`).flush(
       { status: 409, code: 'CONFLICT', message: 'Trip GALR210214 already exists' },

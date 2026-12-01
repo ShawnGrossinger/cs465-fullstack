@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 
 import { TripDataService } from './trip-data.service';
 import { environment } from '../../environments/environment';
-import { sampleTrip } from '../testing/test-helpers';
+import { sampleReport, sampleTrip } from '../testing/test-helpers';
 import { Trip } from '../models/trip';
 
 describe('TripDataService', () => {
@@ -24,6 +24,35 @@ describe('TripDataService', () => {
 
   it('uses the API address from the environment', () => {
     expect(service.baseUrl).toBe(environment.apiBaseUrl);
+  });
+
+  it('getTripsPage sends paging and sorting, and reads the total from X-Total-Count', () => {
+    let result: { trips: Trip[], total: number } | undefined;
+    service.getTripsPage({ page: 2, limit: 12, sort: '-price' }).subscribe((page) => (result = page));
+
+    const req = http.expectOne((r) => r.url === tripsUrl);
+    expect(req.request.params.get('page')).toBe('2');
+    expect(req.request.params.get('limit')).toBe('12');
+    expect(req.request.params.get('sort')).toBe('-price');
+    req.flush([sampleTrip], { headers: { 'X-Total-Count': '40' } });
+
+    expect(result?.total).toBe(40);
+    expect(result?.trips.length).toBe(1);
+  });
+
+  it('getTripsPage falls back to the page length if the header is missing', () => {
+    let total = -1;
+    service.getTripsPage({ page: 1, limit: 12, sort: 'start' }).subscribe((page) => (total = page.total));
+    http.expectOne((r) => r.url === tripsUrl).flush([sampleTrip, sampleTrip]);
+    expect(total).toBe(2);
+  });
+
+  it('getReportSummary sends only the dates it is given', () => {
+    service.getReportSummary({ from: '2026-11-01' }).subscribe();
+    const req = http.expectOne((r) => r.url === `${environment.apiBaseUrl}/reports/summary`);
+    expect(req.request.params.get('from')).toBe('2026-11-01');
+    expect(req.request.params.has('to')).toBeFalse();
+    req.flush(sampleReport);
   });
 
   it('getTrip requests one trip and returns a single object', () => {

@@ -37,10 +37,44 @@ export const sampleTrip = {
   _id: '65f0c0ffee0000000000abcd',
   code: 'GALR210214',
   name: 'Gale Reef',
+  nights: 4,
+  days: 5,
   length: '4 nights / 5 days',
-  start: '2021-02-14T08:00:00.000Z' as unknown as Date,
+  start: '2027-02-14T08:00:00.000Z' as unknown as Date,
   resort: 'Emerald Bay, 3 stars',
   perPerson: '799.00',
+  capacity: 24,
+  seatsAvailable: 18,
   image: 'reef1.jpg',
   description: '<p>Gale Reef</p>'
+};
+
+/** The values the add and edit forms hold for sampleTrip. */
+export const sampleTripForm = {
+  code: 'GALR210214',
+  name: 'Gale Reef',
+  nights: 4,
+  days: 5,
+  start: '2027-02-14',
+  resort: 'Emerald Bay, 3 stars',
+  perPerson: '799.00',
+  capacity: 24,
+  image: 'reef1.jpg',
+  description: '<p>Gale Reef</p>'
+};
+
+export const sampleReport = {
+  range: { from: null, to: null },
+  totals: { bookings: 3, seats: 6, revenue: '8394.00' },
+  revenueByTrip: [
+    { tripCode: 'CLAR210621', name: "Claire's Reef", bookings: 1, seats: 3, revenue: '5997.00' },
+    { tripCode: 'GALR210214', name: 'Gale Reef', bookings: 2, seats: 3, revenue: '2397.00' },
+  ],
+  occupancy: [
+    { code: 'CLAR210621', name: "Claire's Reef", start: '2027-06-21T08:00:00.000Z', capacity: 12, seatsBooked: 3, occupancyPercent: 25 },
+  ],
+  bookingsByMonth: [
+    { month: '2026-10', bookings: 2, seats: 5, revenue: '7595.00' },
+    { month: '2026-11', bookings: 1, seats: 1, revenue: '799.00' },
+  ],
 };

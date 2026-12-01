@@ -1,9 +1,10 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from "@angular/forms";
+import { FormBuilder, FormGroup, ReactiveFormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { TripDataService } from '../services/trip-data.service';
 import { describeApiError } from '../utils/api-error';
+import { buildTripForm } from '../utils/trip-form';
 
 @Component({
   selector: 'app-add-trip',
@@ -27,16 +28,7 @@ export class AddTripComponent implements OnInit {
   ngOnInit() {
     // (The _id control was removed: the database assigns ids, and the API
     // now discards any _id a client sends.)
-    this.addForm = this.formBuilder.group({
-      code: ['', Validators.required],
-      name: ['', Validators.required],
-      length: ['', Validators.required],
-      start: ['', Validators.required],
-      resort: ['', Validators.required],
-      perPerson: ['', Validators.required],
-      image: ['', Validators.required],
-      description: ['', Validators.required],
-    })
+    this.addForm = buildTripForm(this.formBuilder);
   }
 
   public onSubmit() {

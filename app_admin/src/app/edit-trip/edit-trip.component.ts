@@ -2,10 +2,11 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from "@angular/forms";
+import { FormBuilder, FormGroup, ReactiveFormsModule } from "@angular/forms";
 import { TripDataService } from '../services/trip-data.service';
 import { Trip } from '../models/trip';
 import { describeApiError } from '../utils/api-error';
+import { buildTripForm } from '../utils/trip-form';
 
 @Component({
   selector: 'app-edit-trip',
@@ -35,16 +36,7 @@ export class EditTripComponent implements OnInit {
     // read from localStorage, which broke on refresh and across tabs.
     this.tripCode = this.route.snapshot.paramMap.get('tripCode') ?? '';
 
-    this.editForm = this.formBuilder.group({
-      code: [this.tripCode, Validators.required],
-      name: ['', Validators.required],
-      length: ['', Validators.required],
-      start: ['', Validators.required],
-      resort: ['', Validators.required],
-      perPerson: ['', Validators.required],
-      image: ['', Validators.required],
-      description: ['', Validators.required]
-    });
+    this.editForm = buildTripForm(this.formBuilder, this.tripCode);
 
     this.tripDataService.getTrip(this.tripCode)
       .subscribe({

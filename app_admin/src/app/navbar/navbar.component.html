@@ -2,7 +2,8 @@
   <div class="container-fluid">
     <a class="navbar-brand" routerLink=""><img src="assets/images/logo.png" alt="Travlr Getaways" height="50"></a>
     <div class="navbar-nav">
-      <a class="nav-link active" routerLink="">Trips<span class="visually-hidden">(current)</span></a>
+      <a class="nav-link" routerLink="" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Trips</a>
+      <a class="nav-link" routerLink="reports" routerLinkActive="active" *ngIf="isAdmin()">Reports</a>
     </div>
     <div class="navbar-nav ms-auto">
       <a class="nav-link" routerLink="login" *ngIf="!isLoggedIn()">

@@ -1,8 +1,9 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, map } from 'rxjs';
 
-import { Trip } from '../models/trip';
+import { Trip, TripInput, TripPage, TripSort } from '../models/trip';
+import { ReportSummary } from '../models/report';
 import { User } from '../models/user';
 import { AuthResponse } from '../models/auth-response';
 import { environment } from '../../environments/environment';
@@ -19,11 +20,23 @@ export class TripDataService {
 
   constructor(private http: HttpClient) {}
 
-  getTrips(): Observable<Trip[]> {
-    return this.http.get<Trip[]>(this.tripsUrl);
+  // One page of trips. The API returns the page as an array and the total
+  // number of matching trips in the X-Total-Count header.
+  getTripsPage(options: { page: number, limit: number, sort: TripSort }): Observable<TripPage> {
+    const params = new HttpParams()
+      .set('page', options.page)
+      .set('limit', options.limit)
+      .set('sort', options.sort);
+    return this.http.get<Trip[]>(this.tripsUrl, { params, observe: 'response' }).pipe(
+      map((response) => {
+        const trips = response.body ?? [];
+        const total = Number(response.headers.get('X-Total-Count'));
+        return { trips, total: Number.isFinite(total) && response.headers.has('X-Total-Count') ? total : trips.length };
+      })
+    );
   }
 
-  addTrip(formData: Trip): Observable<Trip> {
+  addTrip(formData: TripInput): Observable<Trip> {
     return this.http.post<Trip>(this.tripsUrl, formData);
   }
 
@@ -33,13 +46,21 @@ export class TripDataService {
   }
 
   // The trip code is passed separately so the URL never depends on form data.
-  updateTrip(tripCode: string, formData: Trip): Observable<Trip> {
+  updateTrip(tripCode: string, formData: TripInput): Observable<Trip> {
     return this.http.put<Trip>(this.tripUrl(tripCode), formData);
   }
 
   // The API answers 204 No Content.
   deleteTrip(tripCode: string): Observable<void> {
     return this.http.delete<void>(this.tripUrl(tripCode));
+  }
+
+  // Administrator reports; from and to are yyyy-MM-dd dates and both optional.
+  getReportSummary(range: { from?: string, to?: string } = {}): Observable<ReportSummary> {
+    let params = new HttpParams();
+    if (range.from) params = params.set('from', range.from);
+    if (range.to) params = params.set('to', range.to);
+    return this.http.get<ReportSummary>(`${this.baseUrl}/reports/summary`, { params });
   }
 
   // Call to our /login endpoint, returns JWT
