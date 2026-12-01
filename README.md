@@ -175,6 +175,7 @@ On 100,000 trips, the first page of each listing went from examining all 100,000
 - **Offset paging** walks every index key before the page it returns (30,000 keys for page 1,500 of 100,000 trips). Keyset paging would fix deep pages; the current screens only request early pages.
 - **Price range sorted by date** has no dedicated index and reads about 8 entries per result, a deliberate trade-off against another index that every write would maintain.
 - **Transactions need a replica set.** A standalone `mongod` can serve trips but not bookings.
+- **Mongoose `sanitizeFilter` advisories (2026).** CVE-2026-42334 (`$nor`), CVE-2026-125120 (`countDocuments`), and CVE-2026-125119 (connection-level setting) are fixed in the Mongoose version used here (9.12.1), the setting is global rather than per connection, and `tests/db/repositories.db.test.js` fails if a downgrade reopens them. The API also never relies on it alone: request values are validated and filters are built from typed values.
 
 ---
 

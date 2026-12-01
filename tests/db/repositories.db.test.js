@@ -128,6 +128,15 @@ describe('query operator injection (MongoDB)', () => {
             .rejects.toThrow(/Cast to string failed/);
     });
 
+    // Three 2026 advisories showed sanitizeFilter being skipped inside $nor
+    // (CVE-2026-42334), on countDocuments (CVE-2026-125120), and when set per
+    // connection (CVE-2026-125119). This Mongoose version has the fixes, the
+    // setting is global, and these tests fail if a downgrade reopens them.
+    test('the 2026 sanitizeFilter bypasses are closed ($nor, countDocuments)', async () => {
+        await expect(Trip.find({ $nor: [{ resort: { $ne: 'x' } }] }).lean()).rejects.toThrow(/Cast to string failed/);
+        await expect(Trip.countDocuments({ resort: { $ne: 'x' } })).rejects.toThrow(/Cast to string failed/);
+    });
+
     test('operators the code means to use must be marked trusted', async () => {
         expect(await Trip.find({ priceCents: mongoose.trusted({ $gt: 0 }) }).lean()).toHaveLength(1);
         await expect(Trip.find({ $where: 'true' }).lean()).rejects.toThrow(/not allowed with sanitizeFilter/);
