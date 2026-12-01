@@ -1,13 +1,13 @@
 # Travlr Getaways — Full Stack Travel Booking Application
 
-A full stack web application built on the **MEAN stack** (MongoDB, Express, Angular, Node.js) for the fictional client Travlr Getaways. The project was developed incrementally across CS 465, from a static customer-facing site through a database-backed REST API to a secured single-page administration application, and then re-engineered in CS 499 (see [CS 499 Enhancement One](#cs-499-enhancement-one-software-design-and-engineering)).
+A full stack web application built on the **MEAN stack** (MongoDB, Express, Angular, Node.js) for the fictional client Travlr Getaways. The project was developed incrementally across CS 465, from a static customer-facing site through a database-backed REST API to a secured single-page administration application, and then re-engineered in CS 499: [Enhancement One](#cs-499-enhancement-one-software-design-and-engineering) redesigned the application for security and maintainability, and [Enhancement Three](#cs-499-enhancement-three-databases) rebuilt its data tier with typed data, transactional bookings, indexed queries, and reports.
 
 ## Overview
 
 The application has three tiers that communicate through a single REST API:
 
 - **Customer-facing website** — a server-rendered Express application using the Handlebars (HBS) templating engine.
-- **Administrator single-page application (SPA)** — an Angular application that lets administrators create, read, update, and delete trips.
+- **Administrator single-page application (SPA)** — an Angular application that lets administrators manage trips and read booking reports.
 - **REST API and database** — an Express API backed by MongoDB through Mongoose, consumed by both front ends and secured with JSON Web Tokens (JWT) and role-based access control.
 
 ## Features
@@ -19,7 +19,12 @@ The application has three tiers that communicate through a single REST API:
 - Request validation on every endpoint and allowlist sanitization of trip descriptions
 - PBKDF2-SHA512 password hashing at OWASP's recommended work factor, with automatic upgrade of older hashes
 - Rate limiting on login and registration, security headers (helmet, Content Security Policy), CORS allowlist
-- Angular admin SPA with an administrator route guard and user-facing error messages
+- Angular admin SPA with an administrator route guard, user-facing error messages, a sorted and paged trip list, and a reports dashboard
+- Typed trip data (integer cents, whole-number nights and days, seat capacity) enforced by MongoDB collection validators, with a dry-run migration from the CS 465 format
+- Seat bookings written in multi-document transactions, so a trip cannot be oversold
+- Filtering, sorting, and pagination of trips, each served by a compound index
+- Revenue, occupancy, and monthly booking reports computed by aggregation pipelines
+- A least-privilege database account and query-operator injection protection
 - Automated tests for the API (Jest, Supertest), the database layer, and the Angular app (Jasmine, Karma), run by GitHub Actions on every push
 
 ## Technology Stack
@@ -37,7 +42,12 @@ The application has three tiers that communicate through a single REST API:
 
 ### Prerequisites
 - Node.js 20.19+ or 22.12+ (needed to load sanitize-html's HTML parser)
-- MongoDB running locally on the default port (`27017`)
+- MongoDB 5.0 or later (7 recommended), running as a **replica set**, because bookings use transactions. A single node is enough:
+  ```bash
+  mongod --replSet rs0 --dbpath <data-dir>            # or: docker run -d -p 27017:27017 mongo:7 --replSet rs0
+  mongosh --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+  ```
+  and set `MONGODB_URI=mongodb://127.0.0.1:27017/travlr?replicaSet=rs0` in `.env`.
 - Angular CLI (`npm install -g @angular/cli`) for `ng serve`
 
 ### Setup
@@ -52,8 +62,8 @@ cd app_admin && npm install && cd ..
 cp .env.example .env
 echo "JWT_SECRET=$(openssl rand -hex 32)" >> .env
 
-# 4. Seed the trips collection
-npm run seed
+# 4. Create the collections, validators, and indexes, and load the sample trips
+npm run seed          # runs the migration first; refuses production and databases with bookings
 
 # 5. Create an administrator (you will be prompted for a password)
 npm run create-admin -- --email admin@example.com --name "Site Admin"
@@ -74,9 +84,10 @@ The server checks its configuration at startup and refuses to start with a missi
 ```bash
 npm test               # API, customer site, and unit tests — no database needed
 npm run test:coverage  # same, with a coverage report
-npm run test:db        # repository and full-stack tests against MongoDB
-                       # (uses MONGO_TEST_URI, default mongodb://127.0.0.1:27017/travlr_test;
+npm run test:db        # migration, validators, transactions, indexes, and reports against MongoDB
+                       # (uses MONGO_TEST_URI, default mongodb://127.0.0.1:27017/travlr_test?replicaSet=rs0;
                        #  the database name must end in _test because it is wiped)
+npm run explain        # query plans on 100,000 generated trips (see docs/query-plans.md)
 cd app_admin && npm test -- --watch=false --browsers=ChromeHeadlessCI   # Angular tests
 ```
 
@@ -93,13 +104,14 @@ travlr/
 │   ├── services/          # business rules, passwords, tokens
 │   ├── repositories/      # the only code that talks to MongoDB
 │   ├── validation/        # Joi request schemas
-│   ├── models/            # Mongoose schemas and the seed script
-│   ├── db/                # connection management
+│   ├── models/            # Mongoose schemas (trips, users, bookings) and the seed script
+│   ├── db/                # connection, migration, collection validators, index list, legacy conversion
 │   ├── utils/             # error types, sanitizer, structured logger
 │   └── openapi.yaml       # API documentation
 ├── app_server/            # customer website (routes, controllers, HBS views)
 ├── app_admin/             # Angular admin SPA
-├── scripts/create-admin.js
+├── scripts/               # create-admin, migrate, create-db-users, explain-queries
+├── docs/query-plans.md    # measured query plans before and after the indexes
 ├── tests/                 # api/, site/, unit/, db/, support/
 ├── .github/workflows/     # CI pipeline
 ├── public/                # static assets for the customer site
@@ -133,6 +145,36 @@ A code review of the CS 465 version found design flaws that were also security v
 - **Angular 19 is past end of support.** `npm audit` in `app_admin` reports high-severity advisories whose fixes exist only in Angular 20+. Most concern features this app does not use (server-side rendering, hydration, i18n), but the right fix is a framework upgrade, planned as follow-up work.
 - **sanitize-html is kept at the latest version (2.18.2)** because earlier versions have XSS bypass advisories. Its parser is published only as an ES module, so Node 20.19+/22.12+ is required, and Jest transpiles that one dependency (`tests/support/jest.shared.js`).
 - **Tokens are stored in `localStorage`**, as in the original design. The new Content Security Policy and sanitization reduce the XSS risk that makes this dangerous; moving to an HttpOnly cookie would also require CSRF protection and is noted for future work.
+
+## CS 499 Enhancement Three: Databases
+
+The CS 465 data tier stored every value as a string, had no bookings, ran every query as a full collection scan, and connected to MongoDB with no credentials. Each finding is listed with its fix and the tests that keep it fixed.
+
+| Finding in the original | Change | Verified by |
+|---|---|---|
+| Prices (`"799.00"`) and lengths (`"4 nights / 5 days"`) were strings: no exact totals, no range filters, no validation | `priceCents` (integer cents, parsed without floating point), whole-number `nights` and `days`, `capacity`, `seatsBooked`, timestamps; API keeps exact decimal strings | `tests/unit/dataTypes.test.js`, `tests/api/tripQueries.test.js` |
+| Rules lived only in Mongoose, so any other client could write anything | `$jsonSchema` plus `$expr` collection validators (types, ranges, days vs nights, seats vs capacity, booking totals), applied by the migration | `tests/db/migration.db.test.js` (raw driver inserts rejected) |
+| No migration path; trip codes not unique | `npm run migrate [-- --dry-run]`: idempotent batch conversion, report of trips it cannot convert, duplicate-code check, then validators and indexes; replaces the old non-unique indexes | `tests/db/migration.db.test.js` |
+| No bookings | `bookings` collection; `POST /api/trips/:code/bookings`, `GET /api/bookings/mine`, `GET` and `DELETE /api/bookings/:reference` | `tests/api/bookings.test.js` |
+| Nothing kept two writes consistent | Seat count and booking record in one multi-document transaction; conditional increment prevents overselling; cancellation returns seats in a transaction | `tests/db/bookings.db.test.js`: 50 simultaneous requests for 10 seats → exactly 10 bookings; rollback when the insert fails |
+| `GET /api/trips` returned every trip, unsorted, by collection scan | Filters (resort, price, dates), sorts (start, price, name), pages (`X-Total-Count`, `Link`), each served by a compound index ending in `_id` | `tests/db/queries.db.test.js` (explain: index scan, no in-memory sort); [`docs/query-plans.md`](docs/query-plans.md) |
+| No reporting | `GET /api/reports/summary` (admin): revenue by trip with `$lookup`, occupancy, bookings by month with `$dateTrunc`; Angular Reports page | `tests/api/reports.test.js`, `tests/db/reports.db.test.js` (pipelines match a reference implementation on random data) |
+| Query values could become operators (`?resort[$ne]=x`) | Query strings validated; Mongoose `sanitizeFilter` and `strictQuery`, with deliberate operators marked `trusted()` | `tests/api/tripQueries.test.js`, `tests/db/repositories.db.test.js` |
+| No database authentication; the app could do anything | `npm run create-db-users`: `travlrApp` role with only find, insert, update, and remove on its three collections; schema changes belong to the migration account | `tests/db/leastPrivilege.db.test.js` (CI job with authentication enabled) |
+| Seed script deleted every trip without asking | Refuses `NODE_ENV=production` and databases with bookings; replaces trips only with `--reset`; validates sample data like the API | `tests/unit/dataTypes.test.js` |
+
+On 100,000 trips, the first page of each listing went from examining all 100,000 documents to examining exactly the 20 it returns ([full results](docs/query-plans.md)).
+
+### Upgrading an existing installation
+1. Start MongoDB as a replica set (see Prerequisites).
+2. `npm run migrate -- --dry-run`, fix any trip it cannot convert, then `npm run migrate` (connect as the database owner).
+3. `npm run create-db-users` (as an administrator), then point `MONGODB_URI` at `travlr_app`.
+4. API clients: trips now take `nights`, `days`, and `capacity` instead of `length`; `GET /api/trips` returns one page (default 20) with the total in `X-Total-Count`. See `app_api/openapi.yaml` (version 3).
+
+### Known limitations
+- **Offset paging** walks every index key before the page it returns (30,000 keys for page 1,500 of 100,000 trips). Keyset paging would fix deep pages; the current screens only request early pages.
+- **Price range sorted by date** has no dedicated index and reads about 8 entries per result, a deliberate trade-off against another index that every write would maintain.
+- **Transactions need a replica set.** A standalone `mongod` can serve trips but not bookings.
 
 ---
 
