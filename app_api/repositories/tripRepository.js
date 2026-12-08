@@ -43,16 +43,55 @@ function buildSort(sort = 'start') {
     return { [field]: direction, _id: direction };
 }
 
+/**
+ * Keyset paging: the trips that come strictly after position { value, id }
+ * in the given sort. For an ascending sort on start that is
+ *
+ *   start >= value AND (start > value OR _id > id)
+ *
+ * The first condition gives the index a starting point, so MongoDB seeks to
+ * the position instead of skipping over every earlier key; the $or settles
+ * ties on the sort field by _id, the same tie-breaker buildSort() ends in.
+ */
+function buildKeysetFilter(sort, { value, id }) {
+    const field = SORT_FIELDS[sort.replace(/^-/, '')];
+    if (!field) throw new Error(`unsupported sort: ${sort}`);
+    const [orEqual, strictly] = sort.startsWith('-') ? ['$lte', '$lt'] : ['$gte', '$gt'];
+    return {
+        [field]: trusted({ [orEqual]: value }),
+        $or: [{ [field]: trusted({ [strictly]: value }) }, { _id: trusted({ [strictly]: id }) }],
+    };
+}
+
+/** Where a page ended, as { value, id }: what a cursor for the next page records. */
+function positionOf(doc, sort) {
+    return { value: doc[SORT_FIELDS[sort.replace(/^-/, '')]], id: String(doc._id) };
+}
+
 function createTripRepository(TripModel) {
     return {
-        /** One page of trips matching the criteria, plus the total number that match. */
-        async list({ criteria = {}, sort = 'start', skip = 0, limit = 20 } = {}) {
+        /**
+         * One page of trips matching the criteria, plus the total number that
+         * match and, if more follow, the position the page ended at (next).
+         *
+         * Pass skip for offset paging (page numbers), or after (a position
+         * from a previous page's next) for keyset paging.
+         */
+        async list({ criteria = {}, sort = 'start', skip = 0, limit = 20, after } = {}) {
             const filter = buildFilter(criteria);
+            const query = after ? { $and: [filter, buildKeysetFilter(sort, after)] } : filter;
+            // Keyset pages fetch one extra trip to learn whether another page follows.
             const [docs, total] = await Promise.all([
-                TripModel.find(filter).sort(buildSort(sort)).skip(skip).limit(limit).lean(),
+                TripModel.find(query).sort(buildSort(sort)).skip(after ? 0 : skip).limit(after ? limit + 1 : limit).lean(),
                 TripModel.countDocuments(filter),
             ]);
-            return { items: docs.map(toApiTrip), total };
+            const more = after ? docs.length > limit : skip + docs.length < total;
+            const page = docs.slice(0, limit);
+            return {
+                items: page.map(toApiTrip),
+                total,
+                next: more && page.length ? positionOf(page[page.length - 1], sort) : null,
+            };
         },
 
         async findByCode(code) {
@@ -115,4 +154,4 @@ function pick(data) {
     return out;
 }
 
-module.exports = { createTripRepository, buildFilter, buildSort, SORT_FIELDS };
+module.exports = { createTripRepository, buildFilter, buildSort, buildKeysetFilter, positionOf, SORT_FIELDS };

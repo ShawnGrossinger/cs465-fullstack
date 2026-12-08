@@ -87,8 +87,15 @@ module.exports = {
         from: Joi.date().iso(),
         to: Joi.date().iso(),
         sort: Joi.string().valid(...SORTS).default('start'),
-        page: wholeNumber(1, 10000).default(1),
+        // Either a page number (offset paging) or a cursor (keyset paging), not both.
+        // The cursor's contents are checked by the trip service (utils/cursor.js).
+        page: wholeNumber(1, 10000),
+        after: Joi.string().pattern(/^[A-Za-z0-9_-]+$/).max(400).messages({
+            'string.pattern.base': '{{#label}} must be a cursor returned by this API',
+        }),
         limit: wholeNumber(1, 100).default(20),
+    }).oxor('page', 'after').messages({
+        'object.oxor': 'use either page or after, not both',
     }),
 
     // POST /api/trips/:tripCode/bookings

@@ -5,6 +5,7 @@
  */
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 const { parsePriceToCents } = require('../utils/money');
+const { encodeCursor, decodeCursor } = require('../utils/cursor');
 const { toStoredTrip } = require('../repositories/tripMapping');
 
 function createTripService({ tripRepository }) {
@@ -13,11 +14,15 @@ function createTripService({ tripRepository }) {
     return {
         /**
          * One page of trips. query is the validated query string:
-         * { resort, minPrice, maxPrice, from, to, sort, page, limit }.
-         * Returns { items, total, page, limit }.
+         * { resort, minPrice, maxPrice, from, to, sort, page, after, limit }.
+         *
+         * Pages are chosen by number (page, offset paging) or by cursor (after,
+         * keyset paging, from a previous page's next). Returns
+         * { items, total, page, limit, next }, where next is the cursor for the
+         * following page, or null on the last page; page is null in cursor mode.
          */
         async list(query = {}) {
-            const { resort, minPrice, maxPrice, from, to, sort = 'start', page = 1, limit = 20 } = query;
+            const { resort, minPrice, maxPrice, from, to, sort = 'start', limit = 20 } = query;
             const criteria = { resort, from, to };
             if (minPrice !== undefined) criteria.minPriceCents = parsePriceToCents(minPrice);
             if (maxPrice !== undefined) criteria.maxPriceCents = parsePriceToCents(maxPrice);
@@ -27,10 +32,19 @@ function createTripService({ tripRepository }) {
                 details.push({ field: 'minPrice', message: 'minPrice must not be greater than maxPrice' });
             }
             if (from && to && from > to) details.push({ field: 'from', message: 'from must not be later than to' });
+            let after;
+            if (query.after !== undefined) {
+                after = decodeCursor(query.after, sort);
+                if (!after) details.push({ field: 'after', message: 'after must be a cursor returned by this API for the same sort' });
+            }
             if (details.length) throw new ValidationError('Request validation failed', details);
 
-            const { items, total } = await tripRepository.list({ criteria, sort, skip: (page - 1) * limit, limit });
-            return { items, total, page, limit };
+            const page = after ? null : (query.page ?? 1);
+            const result = await tripRepository.list({
+                criteria, sort, limit, after, skip: after ? 0 : (page - 1) * limit,
+            });
+            const next = result.next ? encodeCursor({ sort, ...result.next }) : null;
+            return { items: result.items, total: result.total, page, limit, next };
         },
 
         async getByCode(code) {

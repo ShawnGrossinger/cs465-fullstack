@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Travlr Getaways API
-  version: 3.0.0
+  version: 3.1.0
   description: |
     REST API for the Travlr Getaways travel application. The customer website
     and the Angular admin application both use it.
@@ -35,6 +35,11 @@ info:
       administrator reports (`/reports/summary`).
     - Deleting a trip with booked seats, or lowering its capacity below the
       seats booked, returns 409.
+
+    **Changes in version 3.1**
+    - `GET /trips` also pages by cursor: pass the `X-Next-Cursor` value from
+      one page as `after` to get the next. Any page reads about as many index
+      entries as it returns, where `page=N` walks past every earlier trip.
 servers:
   - url: http://localhost:3000/api
     description: Local development
@@ -54,6 +59,12 @@ paths:
         overlap. Query values that are not plain strings (for example
         `resort[$ne]=x`, which a query-string parser turns into an object)
         are rejected with 400.
+
+        Two ways to page: by number (`page`, good for jumping to page N in a
+        table) or by cursor (`after`, good for walking far into a large
+        listing, and stable when trips are added before the current page).
+        Every response that has a following page carries its cursor in
+        `X-Next-Cursor`. Send `page` or `after`, not both.
       operationId: listTrips
       parameters:
         - { name: resort, in: query, schema: { type: string, maxLength: 100 }, description: Exact resort name }
@@ -65,7 +76,11 @@ paths:
           in: query
           schema: { type: string, enum: [start, -start, price, -price, name, -name], default: start }
           description: Field to sort by; a leading minus sorts descending
-        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }, description: Page number (offset paging) }
+        - name: after
+          in: query
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]+$', maxLength: 400 }
+          description: Cursor from a previous response's X-Next-Cursor (keyset paging); must be used with the same sort
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         '200':
@@ -74,8 +89,11 @@ paths:
             X-Total-Count:
               description: Number of trips matching the filters (all pages)
               schema: { type: integer }
+            X-Next-Cursor:
+              description: Cursor for the following page (pass it as `after`); absent on the last page
+              schema: { type: string }
             Link:
-              description: 'RFC 8288 links to the first, prev, next, and last pages, e.g. </api/trips?page=2&limit=20>; rel="next"'
+              description: 'RFC 8288 links. With page: first, prev, next, and last, e.g. </api/trips?page=2&limit=20>; rel="next". With after: first and next.'
               schema: { type: string }
           content:
             application/json:

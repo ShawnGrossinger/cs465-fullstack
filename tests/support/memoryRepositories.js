@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const { ConflictError } = require('../../app_api/utils/errors');
 const { toApiTrip, toStoredTrip, TRIP_FIELDS } = require('../../app_api/repositories/tripMapping');
 const { toApiBooking, randomReference } = require('../../app_api/repositories/bookingRepository');
-const { SORT_FIELDS } = require('../../app_api/repositories/tripRepository');
+const { SORT_FIELDS, positionOf } = require('../../app_api/repositories/tripRepository');
 
 const newId = () => crypto.randomBytes(12).toString('hex'); // looks like an ObjectId
 const clone = (o) => (o ? structuredClone(o) : null);
@@ -48,15 +48,25 @@ function createMemoryTripRepository(seed = []) {
         docs, // shared with the booking and report repositories
         all: () => docs.map(toApiTrip), // test helper
 
-        async list({ criteria = {}, sort = 'start', skip = 0, limit = 20 } = {}) {
+        async list({ criteria = {}, sort = 'start', skip = 0, limit = 20, after } = {}) {
+            const compare = compareBy(sort);
             const matches = docs.filter((t) => (
                 (criteria.resort === undefined || t.resort === criteria.resort)
                 && (criteria.minPriceCents === undefined || t.priceCents >= criteria.minPriceCents)
                 && (criteria.maxPriceCents === undefined || t.priceCents <= criteria.maxPriceCents)
                 && (!criteria.from || t.start >= criteria.from)
                 && (!criteria.to || t.start <= criteria.to)
-            )).sort(compareBy(sort));
-            return { items: matches.slice(skip, skip + limit).map(toApiTrip), total: matches.length };
+            )).sort(compare);
+            // Keyset paging: everything strictly after the position, in sort order.
+            const field = SORT_FIELDS[sort.replace(/^-/, '')];
+            const from = after ? matches.filter((t) => compare(t, { [field]: after.value, _id: after.id }) > 0) : matches.slice(skip);
+            const page = from.slice(0, limit);
+            const last = page[page.length - 1];
+            return {
+                items: page.map(toApiTrip),
+                total: matches.length,
+                next: from.length > limit ? positionOf(last, sort) : null,
+            };
         },
 
         async findByCode(code) {

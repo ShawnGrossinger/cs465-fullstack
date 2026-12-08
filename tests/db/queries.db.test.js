@@ -7,7 +7,7 @@
  */
 const Trip = require('../../app_api/models/travlr');
 const { createMongoRepositories } = require('../../app_api/repositories');
-const { buildFilter, buildSort } = require('../../app_api/repositories/tripRepository');
+const { buildFilter, buildSort, buildKeysetFilter, positionOf } = require('../../app_api/repositories/tripRepository');
 const { migrate } = require('../../app_api/db/migrations');
 const { createMemoryTripRepository } = require('../support/memoryRepositories');
 const { connectTestDb, dropCollections, mongoose } = require('../support/db');
@@ -99,6 +99,26 @@ describe('MongoDB and in-memory repositories agree', () => {
         }
         expect(new Set(seen).size).toBe(COUNT);
     });
+
+    // Keyset paging: follow each page's next position to the end, in both
+    // repositories, and compare with one big offset listing.
+    test.each(QUERIES)('%s: cursor pages match, and visit every trip once', async (_label, query) => {
+        const walk = async (repo) => {
+            const ids = [];
+            let page = await repo.list({ ...query, limit: 50 });
+            ids.push(...page.items.map((t) => t._id));
+            while (page.next) {
+                page = await repo.list({ ...query, limit: 50, after: page.next });
+                ids.push(...page.items.map((t) => t._id));
+            }
+            return ids;
+        };
+        const [fromMongo, fromMemory] = await Promise.all([walk(mongoRepo), walk(memoryRepo)]);
+        const everything = await mongoRepo.list({ ...query, skip: 0, limit: COUNT });
+        expect(fromMongo).toEqual(fromMemory);
+        expect(fromMongo).toEqual(everything.items.map((t) => t._id));
+        expect(new Set(fromMongo).size).toBe(everything.total);
+    }, 60000);
 });
 
 /** The stages of a winning plan, outermost first, e.g. ['LIMIT', 'FETCH', 'IXSCAN start_id']. */
@@ -124,6 +144,32 @@ describe('every API listing is served by an index (explain)', () => {
         // Every document fetched is returned: the index found exactly the right ones.
         expect(explain.executionStats.totalDocsExamined).toBe(explain.executionStats.nReturned);
         expect(explain.executionStats.nReturned).toBe(20);
+    });
+
+    // Offset paging walks every key before the page; keyset paging seeks to it.
+    test('a deep page by cursor reads about as many keys as it returns; by offset, every key before it', async () => {
+        const query = { criteria: {}, sort: 'start' };
+        const skip = 1500;
+        const [previous] = (await Trip.find({}).sort(buildSort('start')).skip(skip - 1).limit(1).lean());
+        const after = positionOf(previous, 'start');
+
+        const byOffset = await Trip.find(buildFilter(query.criteria)).sort(buildSort('start'))
+            .skip(skip).limit(20).explain('executionStats');
+        const byCursor = await Trip.find({ $and: [buildFilter(query.criteria), buildKeysetFilter('start', after)] })
+            .sort(buildSort('start')).limit(21).explain('executionStats');
+
+        expect(byOffset.executionStats.totalKeysExamined).toBeGreaterThanOrEqual(skip + 20);
+        expect(planStages(byCursor)).toContain('IXSCAN start_id');
+        expect(planStages(byCursor)).not.toContain('SORT');
+        expect(byCursor.executionStats.nReturned).toBe(21);
+        // 21 keys, plus any trips that share the boundary date but come before it.
+        expect(byCursor.executionStats.totalKeysExamined).toBeLessThan(21 + 20);
+        expect(byCursor.executionStats.totalDocsExamined).toBeLessThan(21 + 20);
+
+        // And the page it returns is the same page the offset returns.
+        const page = await mongoRepo.list({ ...query, limit: 20, after });
+        const offsetPage = await mongoRepo.list({ ...query, limit: 20, skip });
+        expect(page.items.map((t) => t._id)).toEqual(offsetPage.items.map((t) => t._id));
     });
 
     test('lookup by trip code reads one index key and one document', async () => {

@@ -97,7 +97,7 @@ function createApp({ config, repositories, log = createLogger(), tripsClient, cl
         methods: ['GET', 'POST', 'PUT', 'DELETE'],
         allowedHeaders: ['Content-Type', 'Authorization'],
         // Let browser clients read the paging headers on GET /api/trips.
-        exposedHeaders: ['X-Total-Count', 'Link', 'Location'],
+        exposedHeaders: ['X-Total-Count', 'X-Next-Cursor', 'Link', 'Location'],
         maxAge: 600,
     }));
     app.use('/api', createApiRouter({

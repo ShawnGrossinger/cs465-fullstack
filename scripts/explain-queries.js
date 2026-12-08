@@ -14,7 +14,7 @@ const fs = require('fs');
 const mongoose = require('../app_api/db/mongooseSettings');
 const { INDEXES } = require('../app_api/db/indexes');
 const { applyValidators } = require('../app_api/db/migrations');
-const { buildFilter, buildSort } = require('../app_api/repositories/tripRepository');
+const { buildFilter, buildSort, buildKeysetFilter, positionOf } = require('../app_api/repositories/tripRepository');
 
 const RESORTS = Array.from({ length: 25 }, (_, i) => `Resort ${String.fromCharCode(65 + i)}`);
 
@@ -62,8 +62,10 @@ const CASES = [
     { label: 'Price $1,000-$1,500 by start date, page 1', criteria: { minPriceCents: 100000, maxPriceCents: 150000 }, sort: 'start' },
     { label: 'All trips by name, page 1', criteria: {}, sort: 'name' },
     { label: 'One trip by code', code: 'BEN0054321' },
-    // Offset paging still walks every index key before the page it returns.
+    // Offset paging still walks every index key before the page it returns;
+    // keyset paging (?after=<cursor>) seeks straight to the same page.
     { label: 'Upcoming trips by start date, page 1,500', criteria: { from: new Date('2026-12-01') }, sort: 'start', page: 1500 },
+    { label: 'Upcoming trips by start date, page 1,500 by cursor', criteria: { from: new Date('2026-12-01') }, sort: 'start', page: 1500, cursor: true },
 ];
 const PAGE_SIZE = 20;
 
@@ -77,13 +79,25 @@ function planSummary(explain) {
     return stages.reverse().join(' > ');
 }
 
+// The query the API runs for a test case. For a cursor case, the cursor
+// points at the last trip of the previous page (found here, not measured),
+// and the query fetches one extra trip to learn whether another page follows.
+async function buildQuery(trips, testCase) {
+    if (testCase.code) return trips.find({ code: testCase.code });
+    const filter = buildFilter(testCase.criteria);
+    const sort = buildSort(testCase.sort);
+    const skip = ((testCase.page || 1) - 1) * PAGE_SIZE;
+    if (!testCase.cursor) return trips.find(filter).sort(sort).skip(skip).limit(PAGE_SIZE);
+    const [previous] = await trips.find(filter).sort(sort).skip(skip - 1).limit(1).toArray();
+    // This script uses the native driver, which does not cast ids the way
+    // Mongoose does, so the position keeps the _id as an ObjectId.
+    const position = { ...positionOf(previous, testCase.sort), id: previous._id };
+    const keyset = buildKeysetFilter(testCase.sort, position);
+    return trips.find({ $and: [filter, keyset] }).sort(sort).limit(PAGE_SIZE + 1);
+}
+
 async function measure(trips, testCase) {
-    const query = testCase.code
-        ? trips.find({ code: testCase.code })
-        : trips.find(buildFilter(testCase.criteria))
-            .sort(buildSort(testCase.sort))
-            .skip(((testCase.page || 1) - 1) * PAGE_SIZE)
-            .limit(PAGE_SIZE);
+    const query = await buildQuery(trips, testCase);
     const explain = await query.explain('executionStats');
     const stats = explain.executionStats;
     // Median of five timed runs (the explain above also warms the cache).

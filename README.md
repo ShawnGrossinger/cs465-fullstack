@@ -157,22 +157,22 @@ The CS 465 data tier stored every value as a string, had no bookings, ran every 
 | No migration path; trip codes not unique | `npm run migrate [-- --dry-run]`: idempotent batch conversion, report of trips it cannot convert, duplicate-code check, then validators and indexes; replaces the old non-unique indexes | `tests/db/migration.db.test.js` |
 | No bookings | `bookings` collection; `POST /api/trips/:code/bookings`, `GET /api/bookings/mine`, `GET` and `DELETE /api/bookings/:reference` | `tests/api/bookings.test.js` |
 | Nothing kept two writes consistent | Seat count and booking record in one multi-document transaction; conditional increment prevents overselling; cancellation returns seats in a transaction | `tests/db/bookings.db.test.js`: 50 simultaneous requests for 10 seats → exactly 10 bookings; rollback when the insert fails |
-| `GET /api/trips` returned every trip, unsorted, by collection scan | Filters (resort, price, dates), sorts (start, price, name), pages (`X-Total-Count`, `Link`), each served by a compound index ending in `_id` | `tests/db/queries.db.test.js` (explain: index scan, no in-memory sort); [`docs/query-plans.md`](docs/query-plans.md) |
+| `GET /api/trips` returned every trip, unsorted, by collection scan | Filters (resort, price, dates), sorts (start, price, name), and two kinds of paging: by number (`page`) or by cursor (`after`, keyset paging) with `X-Total-Count`, `X-Next-Cursor`, and `Link`; each sort served by a compound index ending in `_id` | `tests/db/queries.db.test.js` (explain: index scan, no in-memory sort; cursor pages match offset pages and seek instead of skipping); `tests/api/tripCursors.test.js`; [`docs/query-plans.md`](docs/query-plans.md) |
 | No reporting | `GET /api/reports/summary` (admin): revenue by trip with `$lookup`, occupancy, bookings by month with `$dateTrunc`; Angular Reports page | `tests/api/reports.test.js`, `tests/db/reports.db.test.js` (pipelines match a reference implementation on random data) |
 | Query values could become operators (`?resort[$ne]=x`) | Query strings validated; Mongoose `sanitizeFilter` and `strictQuery`, with deliberate operators marked `trusted()` | `tests/api/tripQueries.test.js`, `tests/db/repositories.db.test.js` |
 | No database authentication; the app could do anything | `npm run create-db-users`: `travlrApp` role with only find, insert, update, and remove on its three collections; schema changes belong to the migration account | `tests/db/leastPrivilege.db.test.js` (CI job with authentication enabled) |
 | Seed script deleted every trip without asking | Refuses `NODE_ENV=production` and databases with bookings; replaces trips only with `--reset`; validates sample data like the API | `tests/unit/dataTypes.test.js` |
 
-On 100,000 trips, the first page of each listing went from examining all 100,000 documents to examining exactly the 20 it returns ([full results](docs/query-plans.md)).
+On 100,000 trips, the first page of each listing went from examining all 100,000 documents to examining exactly the 20 it returns, and page 1,500 requested by cursor reads about as many index entries as page 1 instead of walking 30,000 ([full results](docs/query-plans.md)).
 
 ### Upgrading an existing installation
 1. Start MongoDB as a replica set (see Prerequisites).
 2. `npm run migrate -- --dry-run`, fix any trip it cannot convert, then `npm run migrate` (connect as the database owner).
 3. `npm run create-db-users` (as an administrator), then point `MONGODB_URI` at `travlr_app`.
-4. API clients: trips now take `nights`, `days`, and `capacity` instead of `length`; `GET /api/trips` returns one page (default 20) with the total in `X-Total-Count`. See `app_api/openapi.yaml` (version 3).
+4. API clients: trips now take `nights`, `days`, and `capacity` instead of `length`; `GET /api/trips` returns one page (default 20) with the total in `X-Total-Count` and, when another page follows, its cursor in `X-Next-Cursor` (send it back as `after`). See `app_api/openapi.yaml` (version 3.1).
 
 ### Known limitations
-- **Offset paging** walks every index key before the page it returns (30,000 keys for page 1,500 of 100,000 trips). Keyset paging would fix deep pages; the current screens only request early pages.
+- **Page numbers still walk.** `page=N` walks every index key before the page it returns (30,000 keys for page 1,500 of 100,000 trips). The admin table keeps page numbers because people jump to a page by number and the screens only show early pages; clients that read deep into a listing should follow `X-Next-Cursor`, which seeks straight to the page. Cursors only move forward.
 - **Price range sorted by date** has no dedicated index and reads about 8 entries per result, a deliberate trade-off against another index that every write would maintain.
 - **Transactions need a replica set.** A standalone `mongod` can serve trips but not bookings.
 - **Mongoose `sanitizeFilter` advisories (2026).** CVE-2026-42334 (`$nor`), CVE-2026-125120 (`countDocuments`), and CVE-2026-125119 (connection-level setting) are fixed in the Mongoose version used here (9.12.1), the setting is global rather than per connection, and `tests/db/repositories.db.test.js` fails if a downgrade reopens them. The API also never relies on it alone: request values are validated and filters are built from typed values.

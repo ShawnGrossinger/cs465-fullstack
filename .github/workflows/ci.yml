@@ -49,6 +49,11 @@ jobs:
           curl -sfi 'http://localhost:3000/api/trips?sort=-price&limit=2' | tee trips.txt
           grep -qi '^x-total-count: 3' trips.txt
           grep -q '"perPerson":"1999.00"' trips.txt
+          # Keyset paging: the page after the first two, by cursor, is the third trip.
+          cursor=$(grep -i '^x-next-cursor:' trips.txt | cut -d' ' -f2 | tr -d '\r')
+          curl -sfi "http://localhost:3000/api/trips?sort=-price&limit=2&after=$cursor" | tee next.txt
+          test "$(grep -c '"code"' next.txt)" -ge 1
+          ! grep -qi '^x-next-cursor:' next.txt
           curl -sf http://localhost:3000/travel | grep -q 'seats left'
           test "$(curl -sg -o /dev/null -w '%{http_code}' 'http://localhost:3000/api/trips?resort[$ne]=x')" = 400
       - name: Audit production dependencies
