@@ -28,7 +28,7 @@
     "http-errors": "~1.6.3",
     "joi": "^18.3.2",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.12.1",
+    "mongoose": "^9.13.3",
     "morgan": "^1.12.1",
     "sanitize-html": "^2.18.2"
   },

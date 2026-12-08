@@ -137,6 +137,18 @@ describe('query operator injection (MongoDB)', () => {
         await expect(Trip.countDocuments({ resort: { $ne: 'x' } })).rejects.toThrow(/Cast to string failed/);
     });
 
+    // A fourth advisory (CVE-2026-142595, December 2026): sanitizeFilter blocked
+    // only four named top-level operators, so MongoDB's undocumented internal
+    // operators could carry unsanitized sub-filters. Fixed versions (9.12.2+)
+    // refuse every top-level operator except $and, $or, and $nor. The CI audit
+    // flagged it, and this test fails if a downgrade reopens it.
+    test('internal and unlisted top-level operators are refused (CVE-2026-142595)', async () => {
+        for (const op of ['$_internalSchemaXor', '$_internalSchemaCond', '$comment', '$alwaysTrue']) {
+            const value = op === '$comment' ? 'x' : (op === '$alwaysTrue' ? 1 : [{ resort: { $ne: 'x' } }]);
+            await expect(Trip.find({ [op]: value }).lean()).rejects.toThrow(/not allowed with sanitizeFilter/);
+        }
+    });
+
     test('operators the code means to use must be marked trusted', async () => {
         expect(await Trip.find({ priceCents: mongoose.trusted({ $gt: 0 }) }).lean()).toHaveLength(1);
         await expect(Trip.find({ $where: 'true' }).lean()).rejects.toThrow(/not allowed with sanitizeFilter/);
